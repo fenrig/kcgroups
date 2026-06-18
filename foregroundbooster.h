@@ -11,6 +11,7 @@
 #include <KApplicationScope>
 
 class KApplicationScope;
+class QDBusPendingCall;
 
 class ForegroundBooster : public QObject
 {
@@ -23,12 +24,19 @@ public Q_SLOTS:
     void onWindowRemoved(const QModelIndex &parent, int first, int last);
 
 private:
+    void setSystem76ForegroundCgroup(const QString &cgroup);
+    void clearSystem76ForegroundCgroup();
+    QString system76SchedulerCgroupPath(const QString &cgroup) const;
+    void logSystem76SchedulerCallFailure(const QString &method, const QDBusPendingCall &call) const;
+
     TaskManager::TasksModel *m_tasksModel;
 
     BoosterSettings *m_settings;
-    uint m_currentPid;
+    uint m_currentPid = 0;
     QString m_currentAppid;
     QHash<uint, KApplicationScope *> m_appsByPid;
+    QString m_system76SchedulerLastCgroup;
+    QString m_system76SchedulerLastServiceOwner;
 
    CGroupDeviceMemoryLimitList m_boostedGPUMemoryLimit;
    CGroupDeviceMemoryLimitList m_nonBoostedGPUMemoryLimit;

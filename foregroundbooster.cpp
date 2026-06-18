@@ -4,11 +4,22 @@
 
 #include "foregroundbooster.h"
 #include <QtCore>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDBusReply>
 #include <abstracttasksmodel.h>
 #include <algorithm>
 #include <fstream>
 
 using namespace TaskManager;
+
+static const auto system76SchedulerService = QStringLiteral("com.system76.Scheduler");
+static const auto system76SchedulerPath = QStringLiteral("/com/system76/Scheduler");
+static const auto system76SchedulerInterface = QStringLiteral("com.system76.Scheduler");
+static const auto sysfsCgroupPrefix = QStringLiteral("/sys/fs/cgroup");
 
 ForegroundBooster::ForegroundBooster(QObject *parent)
     : QObject(parent)
@@ -55,6 +66,102 @@ ForegroundBooster::ForegroundBooster(QObject *parent)
 
 ForegroundBooster::~ForegroundBooster()
 {
+    clearSystem76ForegroundCgroup();
+}
+
+QString ForegroundBooster::system76SchedulerCgroupPath(const QString &cgroup) const
+{
+    if (cgroup.isEmpty()) {
+        return {};
+    }
+
+    if (cgroup.startsWith(sysfsCgroupPrefix)) {
+        const auto path = cgroup.mid(sysfsCgroupPrefix.size());
+        return path.isEmpty() ? QStringLiteral("/") : path;
+    }
+
+    return cgroup.startsWith(QLatin1Char('/')) ? cgroup : QStringLiteral("/") + cgroup;
+}
+
+void ForegroundBooster::logSystem76SchedulerCallFailure(const QString &method, const QDBusPendingCall &call) const
+{
+    const QDBusPendingReply<> reply = call;
+    if (reply.isError()) {
+        qDebug() << "system76-scheduler" << method << "failed:" << reply.error().name() << reply.error().message();
+    }
+}
+
+void ForegroundBooster::setSystem76ForegroundCgroup(const QString &cgroup)
+{
+    const auto schedulerCgroup = system76SchedulerCgroupPath(cgroup);
+    if (schedulerCgroup.isEmpty()) {
+        clearSystem76ForegroundCgroup();
+        return;
+    }
+
+    auto systemBus = QDBusConnection::systemBus();
+    auto *interface = systemBus.interface();
+    if (!interface) {
+        qDebug() << "system76-scheduler SetForegroundCgroup skipped: system bus interface unavailable";
+        return;
+    }
+
+    const QDBusReply<QString> owner = interface->serviceOwner(system76SchedulerService);
+    if (!owner.isValid() || owner.value().isEmpty()) {
+        qDebug() << "system76-scheduler SetForegroundCgroup skipped: service unavailable" << owner.error().name() << owner.error().message();
+        return;
+    }
+
+    if (schedulerCgroup == m_system76SchedulerLastCgroup && owner.value() == m_system76SchedulerLastServiceOwner) {
+        return;
+    }
+
+    auto message = QDBusMessage::createMethodCall(system76SchedulerService,
+                                                  system76SchedulerPath,
+                                                  system76SchedulerInterface,
+                                                  QStringLiteral("SetForegroundCgroup"));
+    message << schedulerCgroup;
+    const auto *watcher = new QDBusPendingCallWatcher(systemBus.asyncCall(message), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *watcher) {
+        logSystem76SchedulerCallFailure(QStringLiteral("SetForegroundCgroup"), *watcher);
+        watcher->deleteLater();
+    });
+    m_system76SchedulerLastCgroup = schedulerCgroup;
+    m_system76SchedulerLastServiceOwner = owner.value();
+}
+
+void ForegroundBooster::clearSystem76ForegroundCgroup()
+{
+    if (m_system76SchedulerLastCgroup.isEmpty()) {
+        return;
+    }
+
+    auto systemBus = QDBusConnection::systemBus();
+    auto *interface = systemBus.interface();
+    if (!interface) {
+        qDebug() << "system76-scheduler ClearForeground skipped: system bus interface unavailable";
+        return;
+    }
+
+    const QDBusReply<QString> owner = interface->serviceOwner(system76SchedulerService);
+    if (!owner.isValid() || owner.value().isEmpty()) {
+        qDebug() << "system76-scheduler ClearForeground skipped: service unavailable" << owner.error().name() << owner.error().message();
+        m_system76SchedulerLastCgroup.clear();
+        m_system76SchedulerLastServiceOwner.clear();
+        return;
+    }
+
+    const auto message = QDBusMessage::createMethodCall(system76SchedulerService,
+                                                        system76SchedulerPath,
+                                                        system76SchedulerInterface,
+                                                        QStringLiteral("ClearForeground"));
+    const auto *watcher = new QDBusPendingCallWatcher(systemBus.asyncCall(message), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *watcher) {
+        logSystem76SchedulerCallFailure(QStringLiteral("ClearForeground"), *watcher);
+        watcher->deleteLater();
+    });
+    m_system76SchedulerLastCgroup.clear();
+    m_system76SchedulerLastServiceOwner = owner.value();
 }
 
 void ForegroundBooster::onWindowRemoved(const QModelIndex &parent, int first, int last)
@@ -113,6 +220,7 @@ void ForegroundBooster::onActiveWindowChanged()
 
     if (activeTaskIndex == QModelIndex{}) {
        qDebug() << "No active task found";
+       clearSystem76ForegroundCgroup();
        return;
     }
 
@@ -122,12 +230,19 @@ void ForegroundBooster::onActiveWindowChanged()
 
     if (!isWindow) {
         qDebug() << "NOT WINDOW" << pid;
+        clearSystem76ForegroundCgroup();
 
         return;
     }
 
     if (pid == m_currentPid) {
         qDebug() << "SAME PID" << appid;
+        const auto currentApp = m_appsByPid.value(pid);
+        if (currentApp != nullptr) {
+            setSystem76ForegroundCgroup(currentApp->cgroup());
+        } else {
+            clearSystem76ForegroundCgroup();
+        }
         return;
     }
 
@@ -150,6 +265,12 @@ void ForegroundBooster::onActiveWindowChanged()
         if (currentApp == nullptr) {
             qDebug() << "This new window is not managed by systemd";
         }
+    }
+
+    if (currentApp != nullptr) {
+        setSystem76ForegroundCgroup(currentApp->cgroup());
+    } else {
+        clearSystem76ForegroundCgroup();
     }
 
     if (prevApp != currentApp) {
