@@ -86,7 +86,7 @@ void ForegroundBooster::logSystem76SchedulerCallFailure(const QString &method, c
 {
     const QDBusPendingReply<> reply = call;
     if (reply.isError()) {
-        qDebug() << "system76-scheduler" << method << "failed:" << reply.error().name() << reply.error().message();
+        qCWarning(kcgroupsLog) << "system76-scheduler" << method << "failed:" << reply.error().name() << reply.error().message();
     }
 }
 
@@ -101,13 +101,13 @@ void ForegroundBooster::setSystem76ForegroundCgroup(const QString &cgroup)
     auto systemBus = QDBusConnection::systemBus();
     auto *interface = systemBus.interface();
     if (!interface) {
-        qDebug() << "system76-scheduler SetForegroundCgroup skipped: system bus interface unavailable";
+        qCWarning(kcgroupsLog) << "system76-scheduler SetForegroundCgroup failed: system bus interface unavailable";
         return;
     }
 
     const QDBusReply<QString> owner = interface->serviceOwner(system76SchedulerService);
     if (!owner.isValid() || owner.value().isEmpty()) {
-        qDebug() << "system76-scheduler SetForegroundCgroup skipped: service unavailable" << owner.error().name() << owner.error().message();
+        qCWarning(kcgroupsLog) << "system76-scheduler SetForegroundCgroup failed: service unavailable" << owner.error().name() << owner.error().message();
         return;
     }
 
@@ -138,13 +138,13 @@ void ForegroundBooster::clearSystem76ForegroundCgroup()
     auto systemBus = QDBusConnection::systemBus();
     auto *interface = systemBus.interface();
     if (!interface) {
-        qDebug() << "system76-scheduler ClearForeground skipped: system bus interface unavailable";
+        qCWarning(kcgroupsLog) << "system76-scheduler ClearForeground failed: system bus interface unavailable";
         return;
     }
 
     const QDBusReply<QString> owner = interface->serviceOwner(system76SchedulerService);
     if (!owner.isValid() || owner.value().isEmpty()) {
-        qDebug() << "system76-scheduler ClearForeground skipped: service unavailable" << owner.error().name() << owner.error().message();
+        qCWarning(kcgroupsLog) << "system76-scheduler ClearForeground failed: service unavailable" << owner.error().name() << owner.error().message();
         m_system76SchedulerLastCgroup.clear();
         m_system76SchedulerLastServiceOwner.clear();
         return;
@@ -172,7 +172,7 @@ void ForegroundBooster::onWindowRemoved(const QModelIndex &parent, int first, in
         if (m_appsByPid.contains(pid)) {
             const auto app = m_appsByPid.value(pid);
             if (app) {
-                qDebug() << "Removing" << app->id() << "from cache";
+                qCInfo(kcgroupsLog) << "Removing" << app->id() << "from cache";
             }
             delete app;
             m_appsByPid.remove(pid);
@@ -182,7 +182,7 @@ void ForegroundBooster::onWindowRemoved(const QModelIndex &parent, int first, in
 
 void ForegroundBooster::onActiveWindowChanged()
 {
-    qDebug() << "Checking active tasks";
+    qCInfo(kcgroupsLog) << "Checking active tasks";
     auto activeTaskIndex = m_tasksModel->activeTask();
     if (!m_tasksModel->data(activeTaskIndex, AbstractTasksModel::IsWindow)
              .toBool()) {
@@ -195,8 +195,8 @@ void ForegroundBooster::onActiveWindowChanged()
                 activeTaskIndex = idx;
                 break;
              } else {
-                const auto pid = m_tasksModel->data(idx, AbstractTasksModel::AppPid).toUInt();
-                qDebug() << "No window detected, checking group children: " << pid;
+                 const auto pid = m_tasksModel->data(idx, AbstractTasksModel::AppPid).toUInt();
+                qCInfo(kcgroupsLog) << "No window detected, checking group children:" << pid;
              }
              if (m_tasksModel->groupMode() != TasksModel::GroupDisabled
                  && m_tasksModel->rowCount(idx)) {
@@ -218,7 +218,7 @@ void ForegroundBooster::onActiveWindowChanged()
     }
 
     if (activeTaskIndex == QModelIndex{}) {
-       qDebug() << "No active task found";
+       qCInfo(kcgroupsLog) << "No active task found";
        clearSystem76ForegroundCgroup();
        return;
     }
@@ -228,14 +228,14 @@ void ForegroundBooster::onActiveWindowChanged()
     const auto isWindow = m_tasksModel->data(activeTaskIndex, AbstractTasksModel::IsWindow).toBool();
 
     if (!isWindow) {
-        qDebug() << "NOT WINDOW" << pid;
+        qCInfo(kcgroupsLog) << "Not a window:" << pid;
         clearSystem76ForegroundCgroup();
 
         return;
     }
 
     if (pid == m_currentPid) {
-        qDebug() << "SAME PID" << appid;
+        qCInfo(kcgroupsLog) << "Same pid:" << appid;
         const auto currentApp = m_appsByPid.value(pid);
         if (currentApp != nullptr) {
             setSystem76ForegroundCgroup(currentApp->cgroup());
@@ -246,23 +246,23 @@ void ForegroundBooster::onActiveWindowChanged()
     }
 
     const auto prevApp = m_appsByPid.value(m_currentPid);
-    qDebug() << "Switching from" << m_currentAppid << "to" << appid;
+    qCInfo(kcgroupsLog) << "Switching from" << m_currentAppid << "to" << appid;
 
     KApplicationScope *currentApp;
 
     if (m_appsByPid.contains(pid)) {
         currentApp = m_appsByPid[pid];
         if (currentApp == nullptr) {
-            qDebug() << "Previous unmanaged app focused: appid =" << appid << ", pid =" << pid;
+            qCInfo(kcgroupsLog) << "Previous unmanaged app focused:" << appid << pid;
         } else {
-            qDebug() << "Previous  systemd  app focused:" << currentApp->id() << ", appid =" << appid << ", pid =" << pid;
+            qCInfo(kcgroupsLog) << "Previous systemd app focused:" << currentApp->id() << appid << pid;
         }
     } else {
-        qDebug() << "New window focused: appid =" << appid << ", pid =" << pid;
+        qCInfo(kcgroupsLog) << "New window focused:" << appid << pid;
         currentApp = KApplicationScope::fromPid(pid, this);
         m_appsByPid[pid] = currentApp;
         if (currentApp == nullptr) {
-            qDebug() << "This new window is not managed by systemd";
+            qCInfo(kcgroupsLog) << "This new window is not managed by systemd";
         }
     }
 
@@ -280,7 +280,7 @@ void ForegroundBooster::onActiveWindowChanged()
             currentApp->setDeviceMemoryLow(m_boostedGPUMemoryLimit);
         }
     } else {
-        qDebug() << "Changed to different window of same app";
+        qCInfo(kcgroupsLog) << "Changed to different window of same app";
     }
     m_currentPid = pid;
     m_currentAppid = appid;

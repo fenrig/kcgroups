@@ -8,9 +8,10 @@
 #include <QGuiApplication>
 #include <QLoggingCategory>
 
+Q_LOGGING_CATEGORY(kcgroupsLog, "kf5.kcgroups")
+
 int main(int argc, char **argv)
 {
-    QLoggingCategory::setFilterRules(QStringLiteral("kf5.kcgroups.debug=true"));
     QGuiApplication::setDesktopSettingsAware(false);
     QGuiApplication app(argc, argv);
 

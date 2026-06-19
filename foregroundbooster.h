@@ -5,6 +5,7 @@
 #ifndef FOREGROUNDBOOSTER_H
 #define FOREGROUNDBOOSTER_H
 #include <QHash>
+#include <QLoggingCategory>
 #include <QObject>
 #include <tasksmodel.h>
 #include <KApplicationScope>
@@ -36,8 +37,10 @@ private:
     QString m_system76SchedulerLastCgroup;
     QString m_system76SchedulerLastServiceOwner;
 
-   CGroupDeviceMemoryLimitList m_boostedGPUMemoryLimit;
-   CGroupDeviceMemoryLimitList m_nonBoostedGPUMemoryLimit;
+    CGroupDeviceMemoryLimitList m_boostedGPUMemoryLimit;
+    CGroupDeviceMemoryLimitList m_nonBoostedGPUMemoryLimit;
 };
+
+Q_DECLARE_LOGGING_CATEGORY(kcgroupsLog)
 
 #endif // FOREGROUNDBOOSTER_H
