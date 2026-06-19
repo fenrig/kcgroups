@@ -4,7 +4,6 @@
 
 #ifndef FOREGROUNDBOOSTER_H
 #define FOREGROUNDBOOSTER_H
-#include "boostersettings.h"
 #include <QHash>
 #include <QObject>
 #include <tasksmodel.h>
@@ -31,7 +30,6 @@ private:
 
     TaskManager::TasksModel *m_tasksModel;
 
-    BoosterSettings *m_settings;
     uint m_currentPid = 0;
     QString m_currentAppid;
     QHash<uint, KApplicationScope *> m_appsByPid;

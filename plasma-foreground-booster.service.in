@@ -1,5 +1,5 @@
 [Unit]
-Description=Foreground app CPU weight booster
+Description=Foreground app resource booster
 PartOf=graphical-session.target
 
 [Service]

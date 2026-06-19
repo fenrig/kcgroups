@@ -24,7 +24,6 @@ static const auto sysfsCgroupPrefix = QStringLiteral("/sys/fs/cgroup");
 ForegroundBooster::ForegroundBooster(QObject *parent)
     : QObject(parent)
     , m_tasksModel(new TasksModel(this))
-    , m_settings(new BoosterSettings(this))
 
 {
    connect(m_tasksModel, &TasksModel::activeTaskChanged, this, &ForegroundBooster::onActiveWindowChanged);
@@ -275,14 +274,9 @@ void ForegroundBooster::onActiveWindowChanged()
 
     if (prevApp != currentApp) {
         if (prevApp != nullptr) {
-            qDebug() << "resetting" << prevApp->id() << "weight to default";
-            prevApp->setCpuWeight(OptionalQULongLong());
             prevApp->setDeviceMemoryLow(m_nonBoostedGPUMemoryLimit);
         }
         if (currentApp != nullptr) {
-            qDebug() << "setting" << currentApp->id() << "weight to" << (float)m_settings->boostedCpuWeight() / 100.
-                    << "times normal weight";
-            currentApp->setCpuWeight(m_settings->boostedCpuWeight());
             currentApp->setDeviceMemoryLow(m_boostedGPUMemoryLimit);
         }
     } else {
