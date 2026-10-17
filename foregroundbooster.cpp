@@ -184,14 +184,22 @@ void ForegroundBooster::onActiveWindowChanged()
 {
     qCInfo(kcgroupsLog) << "Checking active tasks";
     auto activeTaskIndex = m_tasksModel->activeTask();
-    if (!m_tasksModel->data(activeTaskIndex, AbstractTasksModel::IsWindow)
-             .toBool()) {
+
+    const auto hasValidWindowPid = [this](const QModelIndex &index) {
+        return index.isValid() && index.data(AbstractTasksModel::IsWindow).toBool()
+            && index.data(AbstractTasksModel::AppPid).toUInt() != 0;
+    };
+
+    // On some Plasma versions the active task is reported before its PID has
+    // been populated. Treat that the same as a non-window and look for the
+    // active window entry in the grouped task children instead.
+    if (!hasValidWindowPid(activeTaskIndex)) {
        activeTaskIndex = {};
        for (int i = 0; i < m_tasksModel->rowCount(); ++i) {
           const QModelIndex &idx = m_tasksModel->makeModelIndex(i);
 
           if (idx.data(AbstractTasksModel::IsActive).toBool()) {
-             if (idx.data(AbstractTasksModel::IsWindow).toBool()) {
+             if (hasValidWindowPid(idx)) {
                 activeTaskIndex = idx;
                 break;
              } else {
@@ -204,7 +212,7 @@ void ForegroundBooster::onActiveWindowChanged()
                    const QModelIndex &child
                        = m_tasksModel->makeModelIndex(i, j);
 
-                   if (child.data(AbstractTasksModel::IsWindow).toBool()) {
+                   if (hasValidWindowPid(child)) {
                       activeTaskIndex = child;
                       break;
                    }
@@ -227,14 +235,16 @@ void ForegroundBooster::onActiveWindowChanged()
     const auto pid = m_tasksModel->data(activeTaskIndex, AbstractTasksModel::AppPid).toUInt();
     const auto isWindow = m_tasksModel->data(activeTaskIndex, AbstractTasksModel::IsWindow).toBool();
 
-    if (!isWindow) {
+    qCInfo(kcgroupsLog) << "Focused task:" << appid << "pid:" << pid;
+
+    if (!isWindow || pid == 0) {
         qCInfo(kcgroupsLog) << "Not a window:" << pid;
         clearSystem76ForegroundCgroup();
 
         return;
     }
 
-    if (pid == m_currentPid) {
+    if (m_currentPid != 0 && pid == m_currentPid) {
         qCInfo(kcgroupsLog) << "Same pid:" << appid;
         const auto currentApp = m_appsByPid.value(pid);
         if (currentApp != nullptr) {
@@ -263,6 +273,12 @@ void ForegroundBooster::onActiveWindowChanged()
         m_appsByPid[pid] = currentApp;
         if (currentApp == nullptr) {
             qCInfo(kcgroupsLog) << "This new window is not managed by systemd";
+        } else {
+            connect(currentApp, &KApplicationScope::cgroupChanged, this, [this, currentApp](const QString &cgroup) {
+                if (m_appsByPid.value(m_currentPid) == currentApp) {
+                    setSystem76ForegroundCgroup(cgroup);
+                }
+            });
         }
     }
 
