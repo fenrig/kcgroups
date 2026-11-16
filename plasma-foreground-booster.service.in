@@ -1,6 +1,7 @@
 [Unit]
 Description=Foreground app resource booster
 PartOf=graphical-session.target
+After=plasma-core.target
 
 [Service]
 Type=dbus

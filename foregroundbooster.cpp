@@ -12,6 +12,7 @@
 #include <QDBusReply>
 #include <abstracttasksmodel.h>
 #include <algorithm>
+#include <charconv>
 #include <fstream>
 
 using namespace TaskManager;
@@ -26,7 +27,6 @@ ForegroundBooster::ForegroundBooster(QObject *parent)
     , m_tasksModel(new TasksModel(this))
 
 {
-   connect(m_tasksModel, &TasksModel::activeTaskChanged, this, &ForegroundBooster::onActiveWindowChanged);
    connect(m_tasksModel, &TasksModel::activeTaskChanged, this, &ForegroundBooster::onActiveWindowChanged);
    connect(m_tasksModel,
            &TasksModel::dataChanged,
@@ -53,7 +53,13 @@ ForegroundBooster::ForegroundBooster(QObject *parent)
           const auto device = line.substr(0, spacePos);
           limit.path = QString::fromStdString(device);
 
-          const unsigned long value = std::stoul(line.substr(spacePos + 1, line.size()));
+          const auto valueString = line.substr(spacePos + 1);
+          unsigned long value = 0;
+          const auto result = std::from_chars(valueString.data(), valueString.data() + valueString.size(), value);
+          if (result.ec != std::errc{} || result.ptr == valueString.data()) {
+              qCWarning(kcgroupsLog) << "Ignoring invalid dmem capacity entry:" << QString::fromStdString(line);
+              continue;
+          }
 
           limit.limit = value;
           m_boostedGPUMemoryLimit.push_back(limit);
